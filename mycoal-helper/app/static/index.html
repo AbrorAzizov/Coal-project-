@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyCoal Project Helper</title>
+<style>
+  :root {
+    --bg: #e8ecea; --panel: #f7f8f7; --ink: #1b2326; --muted: #5d6a6e;
+    --line: #c9d1ce; --me: #2f5d7c; --me-ink: #fff; --coal: #1f2629; --coal-ink: #d9e1dd; --seam: #d9a441;
+    --bad: #a63d2f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151a1c; --panel: #1d2326; --ink: #e5ebe8; --muted: #9aa8ac; --line: #2f3a3e;
+            --me: #3d7399; --coal: #0f1315; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); height: 100%; }
+  @media (max-width: 860px) { .app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } }
+  .chat { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  header { padding: 16px 20px 12px; display: flex; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .01em; }
+  #mode { font-size: 13px; color: var(--muted); }
+  #log { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 640px; padding: 10px 14px; border-radius: 10px; white-space: pre-wrap; }
+  .msg.me { align-self: flex-end; background: var(--me); color: var(--me-ink); }
+  .msg.bot { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); }
+  .msg.err { color: var(--bad); }
+  .hint { color: var(--muted); font-size: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 12px; }
+  .chips button { font: inherit; font-size: 14px; background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+  .chips button:hover { border-color: var(--me); }
+  form { display: flex; gap: 8px; padding: 12px 20px 20px; border-top: 1px solid var(--line); }
+  input[type=text] { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
+  select, button.act { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  button.send { background: var(--me); color: var(--me-ink); border-color: var(--me); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--seam); outline-offset: 2px; }
+  button[disabled] { opacity: .6; cursor: default; }
+  aside { background: var(--coal); color: var(--coal-ink); display: flex; flex-direction: column; min-height: 0; max-height: 100%; }
+  aside h2 { font-size: 14px; font-weight: 600; margin: 0; padding: 16px 20px 12px; border-bottom: 1px solid #38434a; }
+  #trace { overflow-y: auto; padding: 8px 20px 20px; }
+  @media (max-width: 860px) { aside { max-height: 40vh; } }
+  .step { padding: 12px 0; border-bottom: 1px solid #38434a; }
+  .step b { color: var(--seam); font-weight: 600; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 13px; }
+  pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font: 12.5px/1.5 ui-monospace, "SF Mono", Consolas, monospace; }
+  pre.out { color: #9fb0a8; max-height: 130px; overflow: auto; }
+  .empty { padding: 16px 0; color: #8fa097; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="chat">
+    <header><h1>MyCoal Project Helper</h1><span id="mode"></span></header>
+    <div id="log" aria-live="polite">
+      <div class="hint">Ask in Uzbek, Russian or English. Try one of the examples below.</div>
+    </div>
+    <div class="chips" id="chips"></div>
+    <form id="f">
+      <input type="text" id="q" placeholder="Savolingizni yozing…" autocomplete="off" aria-label="Your question">
+      <select id="lang" aria-label="Voice language">
+        <option value="uz-UZ">uz</option><option value="ru-RU">ru</option><option value="en-US">en</option>
+      </select>
+      <button type="button" class="act" id="mic" title="Speak">Mic</button>
+      <button class="send" id="send">Send</button>
+    </form>
+  </section>
+  <aside>
+    <h2>Queries the agent ran</h2>
+    <div id="trace"><div class="empty">Tool calls and SQL for each answer appear here.</div></div>
+  </aside>
+</div>
+<script>
+const log = document.getElementById('log'), q = document.getElementById('q');
+const trace = document.getElementById('trace'), send = document.getElementById('send');
+const examples = [
+  "Navoiyazotda nechta odam ishlaydi?",
+  "Сколько сотрудников работает в Navoiyazot?",
+  "Navoiyazot direktori kim?",
+  "Navoiyazot direktori o'zgardi, endi u Aliyev Akmal. Ma'lumotni yangilab qo'y.",
+  "Karbamid narxi qancha?",
+  "How many employees are on maternity leave at Farg'onaazot?"
+];
+const chips = document.getElementById('chips');
+examples.forEach(t => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t;
+  b.onclick = () => { q.value = t; ask(); }; chips.appendChild(b); });
+
+function add(cls, text) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text;
+  log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
+
+function showTrace(items) {
+  trace.innerHTML = '';
+  if (!items.length) { trace.innerHTML = '<div class="empty">No tools were called for this answer.</div>'; return; }
+  items.forEach(s => {
+    const d = document.createElement('div'); d.className = 'step';
+    const name = document.createElement('b'); name.textContent = s.tool;
+    const inp = document.createElement('pre'); inp.textContent = s.input.sql || JSON.stringify(s.input, null, 1);
+    const out = document.createElement('pre'); out.className = 'out'; out.textContent = s.tool === 'get_table_schema' ? '(table schema sent to the model)' : s.output;
+    d.append(name, inp, out); trace.appendChild(d);
+  });
+}
+
+async function ask() {
+  const text = q.value.trim(); if (!text) return;
+  q.value = ''; add('me', text); send.disabled = true;
+  const wait = add('bot', '…');
+  try {
+    const r = await fetch('/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || r.statusText);
+    wait.textContent = data.answer; showTrace(data.trace);
+  } catch (e) { wait.textContent = 'Request failed: ' + e.message; wait.classList.add('err'); }
+  send.disabled = false; q.focus();
+}
+document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); ask(); });
+
+fetch('/health').then(r => r.json()).then(h => {
+  document.getElementById('mode').textContent = (h.llm_mode === 'claude' ? 'Claude API' : 'Mock agent') + ' · ' + h.tables_indexed + ' tables indexed';
+});
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = document.getElementById('mic');
+if (!SR) { mic.hidden = true; document.getElementById('lang').hidden = true; }
+else mic.onclick = () => { const r = new SR(); r.lang = document.getElementById('lang').value;
+  r.onresult = e => { q.value = e.results[0][0].transcript; ask(); }; r.start(); };
+</script>
+</body>
+</html>
