@@ -105,18 +105,39 @@ async function ask() {
   const text = q.value.trim(); if (!text) return;
   q.value = ''; add('me', text); send.disabled = true;
   const wait = add('bot', '…');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const r = await fetch('/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text }) });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.detail || r.statusText);
+    const r = await fetch('/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text }),
+      signal: controller.signal
+    });
+    let data;
+    try { data = await r.json(); }
+    catch (_) { throw new Error('The server returned an unreadable response.'); }
+    if (!r.ok) throw new Error(data.detail || r.statusText || 'The request failed.');
     wait.textContent = data.answer; showTrace(data.trace);
-  } catch (e) { wait.textContent = 'Request failed: ' + e.message; wait.classList.add('err'); }
+  } catch (e) {
+    wait.textContent = e.name === 'AbortError'
+      ? 'Request timed out. PostgreSQL may be unavailable; please try again.'
+      : 'Request failed: ' + e.message;
+    wait.classList.add('err');
+  } finally {
+    clearTimeout(timeout);
+  }
   send.disabled = false; q.focus();
 }
 document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); ask(); });
 
 fetch('/health').then(r => r.json()).then(h => {
-  document.getElementById('mode').textContent = (h.llm_mode === 'claude' ? 'Claude API' : 'Mock agent') + ' · ' + h.tables_indexed + ' tables indexed';
+  const provider = h.llm_mode === 'gemini' ? 'Gemini API'
+    : h.llm_mode === 'claude' ? 'Claude API'
+    : 'Mock agent';
+  document.getElementById('mode').textContent = provider
+    + (h.llm_ready ? '' : ' · API key required')
+    + ' · ' + h.tables_indexed + ' tables indexed';
 });
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = document.getElementById('mic');

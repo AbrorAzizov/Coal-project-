@@ -1,10 +1,10 @@
 # MyCoal Project Helper
 
-FastAPI + PostgreSQL + Claude (tool calling). Ask questions in Uzbek, Russian or English;
+FastAPI + PostgreSQL + Gemini (tool calling). Ask questions in Uzbek, Russian or English;
 the agent finds the right table, runs SQL, and can correct a record when asked.
 
-**Works out of the box with mock data:** with no API key it uses a built-in mock agent that runs
-the same tools against a mock Postgres database. Add `ANTHROPIC_API_KEY` to switch to real Claude.
+The app is configured for Gemini. Set `GEMINI_API_KEY` in `.env`; missing credentials produce
+a clear error and never switch the app to mock mode automatically.
 
 ## Run (VS Code terminal)
 
@@ -27,16 +27,17 @@ Open http://127.0.0.1:8000 (chat UI) or http://127.0.0.1:8000/docs (API).
 No Docker? Install PostgreSQL locally, create a database `mycoal`, run `psql -d mycoal -f db/seed.sql`
 as a superuser, and set the ports in `.env` to 5432.
 
-## Real AI
+## Gemini API
 
-Put your key in `.env`:
+Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and put it in `.env`:
 
 ```
-ANTHROPIC_API_KEY=sk-ant-...
-LLM_MODE=auto        # claude if a key exists, otherwise mock
+LLM_MODE=gemini
+GEMINI_API_KEY=your-key
+GEMINI_MODEL=gemini-3.8-flash
 ```
 
-The header of the page shows which mode is active.
+The UI shows when the key is missing. Claude and mock modes are not selected by default.
 
 ## Try these
 
@@ -54,7 +55,7 @@ The panel on the right shows every tool call and SQL query the agent ran.
 
 ```
 ddl.sql ──parse──> schema index (110 tables, Uzbek comments kept)   [daily job + POST /admin/refresh-schema]
-question ──> Claude (system prompt + table list)
+question ──> Gemini (system prompt + table list)
               ├─ get_table_schema(tables)   full DDL of chosen tables
               ├─ run_select(sql)            guarded, read-only role, 10 s timeout, 200 rows
               └─ update_record(table,id,column,value)  parameterized, one row, audit_log
@@ -75,17 +76,42 @@ Safety:
 ## Files
 
 ```
-app/main.py          FastAPI routes, daily scheduler
-app/agent.py         Claude tool-calling loop
-app/mock_agent.py    keyword-based agent for demos without an API key
-app/tools.py         tool schemas + executor
-app/guard.py         SQL safety checks
-app/db.py            PostgreSQL access (read / audited update)
-app/schema_index.py  ddl.sql parser
-app/static/index.html  chat UI with voice input (Chrome/Edge)
-db/seed.sql          mock tables, data, roles
-system_prompt.txt    agent instructions
-tests/               python -m unittest discover -s tests -v
+app/
+├── main.py                 application assembly, lifespan and scheduler
+├── api/
+│   └── routes.py           HTTP routes and request models
+├── core/
+│   ├── guard.py            SQL safety rules
+│   └── schema_index.py     DDL parser and schema cache
+├── services/
+│   ├── agent.py            Claude tool-calling loop
+│   ├── gemini_agent.py     Gemini tool-calling loop
+│   ├── mock_agent.py       local keyword-based demo agent
+│   └── tools.py            tool schemas and dispatch
+├── infrastructure/
+│   └── db.py               PostgreSQL read/write integration
+└── static/
+    └── index.html          chat UI with voice input (Chrome/Edge)
+
+app/agent.py                compatibility shim for app.services.agent
+app/guard.py                compatibility shim for app.core.guard
+app/schema_index.py         compatibility shim for app.core.schema_index
+app/tools.py                compatibility shim for app.services.tools
+app/db.py                   compatibility shim for app.infrastructure.db
+app/mock_agent.py           compatibility shim for app.services.mock_agent
+db/seed.sql                 mock tables, data, roles
+ddl.sql                     production schema source
+data/schema_index.json      generated schema cache
+system_prompt.txt           agent instructions
+tests/                      unittest suite
 ```
+
+### Architecture boundaries
+
+- `api/` owns HTTP-facing models and routes.
+- `core/` contains framework-independent safety and schema rules.
+- `services/` coordinates agents and tool execution.
+- `infrastructure/` contains PostgreSQL integration details.
+- Root-level compatibility modules preserve existing imports while callers migrate to the new locations.
 
 Mock data is invented; the table structures come from your `ddl.sql`.

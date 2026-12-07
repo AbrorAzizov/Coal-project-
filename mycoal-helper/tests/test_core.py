@@ -1,14 +1,18 @@
 """Run: python -m unittest discover -s tests -v   (no packages needed)"""
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.guard import check_select, check_update_target
-from app.mock_agent import detect_language, find_org, run_mock
-from app.schema_index import load_index
+from app.core.guard import check_select, check_update_target
+from app.services.mock_agent import detect_language, find_org, run_mock
+from app.core.schema_index import load_index
+from app.infrastructure import db
+from app.services.gemini_agent import _gemini_schema, run_gemini
 
 TABLES = load_index(str(Path(__file__).resolve().parent.parent / "ddl.sql"))
 
@@ -39,6 +43,45 @@ class Guard(unittest.TestCase):
         for t, c in [("nope", "x"), ("organization", "nope"), ("organization", "id"), ("personal_check", "pinfl")]:
             with self.assertRaises(ValueError):
                 check_update_target(TABLES, t, c)
+
+
+class MockDatabase(unittest.TestCase):
+    def test_select_uses_seed_when_postgres_is_unavailable(self):
+        query = (
+            "SELECT COUNT(*) AS n FROM public.personal_check "
+            "WHERE status = 'WORKING' AND organization_id = 1"
+        )
+        with patch.dict(os.environ, {"DB_READ_URL": "postgresql://offline"}):
+            with patch("app.infrastructure.db.psycopg.connect", side_effect=db.psycopg.OperationalError("offline")):
+                result = json.loads(db.run_select(query, mock_fallback=True))
+        self.assertGreater(result["rows"][0][0], 0)
+
+    def test_director_lookup_uses_seed_when_postgres_is_unavailable(self):
+        query = "SELECT organization_director FROM public.organization WHERE id = 1"
+        with patch.dict(os.environ, {"DB_READ_URL": "postgresql://offline"}):
+            with patch("app.infrastructure.db.psycopg.connect", side_effect=db.psycopg.OperationalError("offline")):
+                result = json.loads(db.run_select(query, mock_fallback=True))
+        self.assertEqual(result["rows"], [["Karimov Bobur"]])
+
+
+class GeminiConfiguration(unittest.TestCase):
+    def test_requires_api_key_without_falling_back(self):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            with self.assertRaisesRegex(RuntimeError, "GEMINI_API_KEY is not configured"):
+                run_gemini("question", {}, "")
+
+    def test_gemini_function_schema_uses_api_types(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "sql": {"type": "string"},
+                "tables": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["sql", "tables"],
+        }
+        converted = _gemini_schema(schema)
+        self.assertEqual(converted["type"], "OBJECT")
+        self.assertEqual(converted["properties"]["tables"]["items"]["type"], "STRING")
 
 
 class Mock(unittest.TestCase):

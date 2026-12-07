@@ -1,0 +1,1 @@
+"""MyCoal Helper application package."""
