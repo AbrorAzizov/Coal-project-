@@ -34,7 +34,7 @@ Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and put i
 ```
 LLM_MODE=gemini
 GEMINI_API_KEY=your-key
-GEMINI_MODEL=gemini-3.8-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 The UI shows when the key is missing. Claude and mock modes are not selected by default.

@@ -47,7 +47,7 @@ def run_gemini(message: str, tables: dict, system_text: str) -> tuple[str, list]
 
     for _ in range(MAX_STEPS):
         response = client.models.generate_content(
-            model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+            model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
             contents=contents,
             config=config,
         )
